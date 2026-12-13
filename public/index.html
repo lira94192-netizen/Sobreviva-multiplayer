@@ -35,7 +35,7 @@
     text-shadow:0 1px 3px #000; line-height:1.35; }
   .bar { width:154px; height:13px; background:rgba(0,0,0,.58); border:1px solid rgba(255,255,255,.55);
     border-radius:8px; overflow:hidden; margin:2px 0 5px; box-shadow:inset 0 2px 4px rgba(0,0,0,.5); }
-  .bar > div { height:100%; transition:width .25s; border-radius:7px; }
+  .bar > div { height:100%; border-radius:7px; }
   #hpBar { background:linear-gradient(90deg,#c92a2a,#ff6b6b); }
   #hungerBar { background:linear-gradient(90deg,#e8590c,#ffa94d); }
   #hungerBar.hurt { background:linear-gradient(90deg,#d9480f,#ff7b1c); }
@@ -218,8 +218,12 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const stage = $('stage'), canvas = $('game'), ctx = canvas.getContext('2d');
-let rotated = false, viewW = 800, viewH = 450, renderScale = Math.min(devicePixelRatio || 1, 2);
+const stage = $('stage'), canvas = $('game'), ctx = canvas.getContext('2d', { alpha:false });
+let rotated = false, viewW = 800, viewH = 450;
+// iPhone 11: DPR 2 = ~1,5M px/frame. Começa em 1.5 e desce rápido se pesar.
+const MAX_SCALE = Math.min(devicePixelRatio || 1, 1.5);
+let renderScale = MAX_SCALE, quality = 2; // 2=alto 1=médio 0=leve (auto)
+let vignetteCache = null, vignetteKey = '';
 
 function layout() {
   const w = innerWidth, h = innerHeight;
@@ -327,7 +331,8 @@ function mePos() { const p = me(); return p ? { x: p.x, y: p.y } : { x: base.x, 
 const particles = [], popups = [], tracers = [];
 let shake = 0;
 function spawnParticles(x, y, n, color, speed = 60, life = 650, size = 3, grav = 60) {
-  for (let i = 0; i < n && particles.length < 190; i++) {
+  const cap = quality === 2 ? 130 : quality === 1 ? 80 : 45;
+  for (let i = 0; i < n && particles.length < cap; i++) {
     const a = Math.random() * Math.PI * 2, s = speed * (0.35 + Math.random() * 0.85);
     particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 26,
       born: performance.now(), life: life * (0.6 + Math.random() * 0.7), color, size: size * (0.6 + Math.random()), grav });
@@ -352,26 +357,33 @@ function onEvent(m) {
 let lastHud = 0, lastHotSig = '', lastBpSig = '', lastCraftSig = '';
 function updateHud() {
   const now = performance.now();
-  if (now - lastHud < 130) return;
+  if (now - lastHud < 180) return;
   lastHud = now;
   const p = me(); if (!p || !state.me) return;
-  $('hpBar').style.width = p.hp + '%';
+  const hpW = Math.round(p.hp), huW = Math.round(p.hunger);
+  if (updateHud._hp !== hpW) { updateHud._hp = hpW; $('hpBar').style.width = hpW + '%'; }
   const hb = $('hungerBar');
-  hb.style.width = p.hunger + '%';
+  if (updateHud._hu !== huW) { updateHud._hu = huW; hb.style.width = huW + '%'; }
   hb.classList.toggle('hurt', p.hp < 100); // fome mais rápida machucado: laranja forte
   const inv = state.me.inv;
-  $('resChips').innerHTML = RES.filter(([k]) => inv[k] > 0 || ['madeira','pedra','fruta'].includes(k))
-    .map(([k, ic]) => `<span class="chip${inv[k] ? '' : ' zero'}">${ic} ${inv[k]}</span>`).join('');
-  $('coinChip').textContent = '🪙 ' + (account ? account.coins : 0) + ' moedas';
+  const chipSig = RES.map(([k]) => inv[k]).join(',');
+  if (updateHud._chips !== chipSig) { updateHud._chips = chipSig;
+    $('resChips').innerHTML = RES.filter(([k]) => inv[k] > 0 || ['madeira','pedra','fruta'].includes(k))
+      .map(([k, ic]) => `<span class="chip${inv[k] ? '' : ' zero'}">${ic} ${inv[k]}</span>`).join('');
+  }
+  const coinTxt = '🪙 ' + (account ? account.coins : 0) + ' moedas';
+  if (updateHud._coin !== coinTxt) { updateHud._coin = coinTxt; $('coinChip').textContent = coinTxt; }
   $('equipChip').textContent = [state.me.armor ? '🛡️ ' + ARMOR_NAMES[state.me.armor] : '',
     state.me.clothes ? '🧥 ' + CLOTHES_NAMES[state.me.clothes] : ''].filter(Boolean).join('  ');
   $('equipChip').style.display = state.me.armor || state.me.clothes ? '' : 'none';
   const fencePct = Math.round(state.fenceHp.reduce((a, b) => a + b, 0) / (state.fenceHp.length * 100) * 100);
   const mm = Math.floor(state.phaseLeft / 60), ss = String(state.phaseLeft % 60).padStart(2, '0');
-  $('phaseLine').textContent = state.phase === 'dia'
+  const phaseTxt = state.phase === 'dia'
     ? `☀️ Dia ${state.night}/${state.maxNight} · noite em ${mm}:${ss} · Cerca ${fencePct}% · 👥 ${state.players.length}`
     : `🌙 Noite ${state.night}/${state.maxNight} · faltam ${state.attackersLeft} · Cerca ${fencePct}% · 👥 ${state.players.length}`;
-  $('actionBtn').textContent = actionLabel(p);
+  if (updateHud._phase !== phaseTxt) { updateHud._phase = phaseTxt; $('phaseLine').textContent = phaseTxt; }
+  const actTxt = actionLabel(p);
+  if (updateHud._act !== actTxt) { updateHud._act = actTxt; $('actionBtn').textContent = actTxt; }
   $('cookBtn').style.display = nearFire(p) ? 'inline-block' : 'none';
   renderHotbar();
   if ($('backpackBox').style.display === 'block') renderBackpack();
@@ -381,25 +393,26 @@ function nearFire(p) {
   return Math.hypot(p.x - (base.x + 90), p.y - (base.y - 60)) < 130 ||
     state.campfires.some(c => Math.hypot(p.x - c.x, p.y - c.y) < 130);
 }
+const d2 = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; };
 function actionLabel(p) {
   if (!statik) return 'Ação';
   if (state.animals.some(a => a.carriedBy === myId)) return 'Soltar';
   const eq = state.me.equipped;
   if (eq === 'curativo') return 'Curar';
-  const anyTarget = d => state.attackers.some(a => Math.hypot(a.x - p.x, a.y - p.y) < d) ||
-    state.animals.some(a => !a.carriedBy && Math.hypot(a.x - p.x, a.y - p.y) < d);
+  const anyTarget = d => state.attackers.some(a => d2(a.x, a.y, p.x, p.y) < d * d) ||
+    state.animals.some(a => !a.carriedBy && d2(a.x, a.y, p.x, p.y) < d * d);
   if (eq === 'arco' && state.me.inv.flecha > 0 && anyTarget(440)) return 'Atirar';
   if (eq === 'espada' && anyTarget(118)) return 'Atacar';
   if (eq === 'lanca' && anyTarget(140)) return 'Atacar';
-  if (state.attackers.some(a => Math.hypot(a.x - p.x, a.y - p.y) < 130)) return 'Atacar';
-  if (statik.fence.some((s, i) => !s.gate && state.fenceHp[i] < 100 && Math.hypot(s.x - p.x, s.y - p.y) < 100)) return 'Consertar';
+  if (state.attackers.some(a => d2(a.x, a.y, p.x, p.y) < 16900)) return 'Atacar';
+  if (statik.fence.some((s, i) => !s.gate && state.fenceHp[i] < 100 && d2(s.x, s.y, p.x, p.y) < 10000)) return 'Consertar';
   if (statik.houses.some((h, i) => !state.houseLooted[i] &&
       Math.abs(p.x - h.x) < h.w / 2 + 62 && Math.abs(p.y - h.y) < h.h / 2 + 62)) return 'Vasculhar';
-  const an = state.animals.find(a => !a.carriedBy && Math.hypot(a.x - p.x, a.y - p.y) < 92);
+  const an = state.animals.find(a => !a.carriedBy && d2(a.x, a.y, p.x, p.y) < 8464);
   if (an) return !eq && ['galinha','ovelha','vaca'].includes(an.kind) ? 'Pegar' : 'Caçar';
-  if (statik.trees.some((t, i) => state.treeState[i][0] && Math.hypot(t.x - p.x, t.y - p.y) < 92)) return 'Cortar';
-  if (statik.rocks.some((r, i) => state.rockHp[i] && Math.hypot(r.x - p.x, r.y - p.y) < 92) ||
-      statik.ores.some((o, i) => state.oreHp[i] && Math.hypot(o.x - p.x, o.y - p.y) < 92)) return 'Minerar';
+  if (statik.trees.some((t, i) => state.treeState[i][0] && d2(t.x, t.y, p.x, p.y) < 8464)) return 'Cortar';
+  if (statik.rocks.some((r, i) => state.rockHp[i] && d2(r.x, r.y, p.x, p.y) < 8464) ||
+      statik.ores.some((o, i) => state.oreHp[i] && d2(o.x, o.y, p.x, p.y) < 8464)) return 'Minerar';
   return 'Ação';
 }
 
@@ -612,14 +625,29 @@ addEventListener('contextmenu', e => e.preventDefault());
 
 // ---------- Sprites pré-desenhados (bonito sem pesar) ----------
 function makeSprite(w, h, draw) {
-  const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2;
-  const g = c.getContext('2d'); g.scale(2, 2);
+  const c = document.createElement('canvas'); c.width = Math.round(w * 1.5); c.height = Math.round(h * 1.5);
+  const g = c.getContext('2d'); g.scale(1.5, 1.5);
   draw(g, w, h);
   return c;
 }
 function blob(g, x, y, r, fill) { g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
 function seeded(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
+// Brilho radial pré-desenhado: substitui createRadialGradient por frame
+const glowSprite = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 2, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,190,90,1)'); gr.addColorStop(0.4, 'rgba(255,150,50,.45)');
+  gr.addColorStop(1, 'rgba(255,120,30,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return c;
+})();
+function drawGlow(x, y, r, alpha) {
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(glowSprite, x - r, y - r, r * 2, r * 2);
+  ctx.globalAlpha = 1;
+}
 const grassPattern = (() => {
   const c = makeSprite(256, 256, (g) => {
     g.fillStyle = '#417f3e'; g.fillRect(0, 0, 256, 256);
@@ -739,6 +767,30 @@ const deco = (() => {
   for (let i = 0; i < 900; i++) arr.push({ x: rnd() * 4800, y: rnd() * 3500, k: Math.floor(rnd() * 4), s: rnd() });
   return arr;
 })();
+// Decoração em grade: só olha as células visíveis, não as 900 por frame
+const decoGrid = new Map();
+for (const d of deco) {
+  const key = Math.floor(d.x / 400) + ',' + Math.floor(d.y / 400);
+  if (!decoGrid.has(key)) decoGrid.set(key, []);
+  decoGrid.get(key).push(d);
+}
+function visibleDeco() {
+  const out = [];
+  const x0 = Math.max(0, Math.floor((camX - 60) / 400)), x1 = Math.floor((camX + viewW + 60) / 400);
+  const y0 = Math.max(0, Math.floor((camY - 60) / 400)), y1 = Math.floor((camY + viewH + 60) / 400);
+  for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+    const cell = decoGrid.get(gx + ',' + gy);
+    if (cell) for (const d of cell) out.push(d);
+  }
+  return out;
+}
+// Manchas do chão da base pré-calculadas (antes: seeded()+130 elipses/frame)
+const baseSpeckles = (() => {
+  const rnd = seeded(55), arr = [];
+  for (let i = 0; i < 90; i++) arr.push({ x: 16 + rnd() * 528, y: 16 + rnd() * 368,
+    rx: 4 + rnd() * 12, ry: 2 + rnd() * 5, dark: rnd() < .5 });
+  return arr;
+})();
 const fireflies = (() => {
   const rnd = seeded(999), arr = [];
   for (let i = 0; i < 70; i++) arr.push({ x: rnd() * 4800, y: rnd() * 3500, p: rnd() * 9 });
@@ -765,13 +817,14 @@ function drawGround(now, darkness) {
   ctx.save();
   ctx.translate(-camX % 256, -camY % 256);
   ctx.fillStyle = grassPattern;
-  ctx.fillRect(-256, -256, viewW + 512, viewH + 512);
+  ctx.fillRect(0, 0, viewW + 256, viewH + 256);
   ctx.restore();
   // clareiras de terra e caminho saindo do portão
   ellipse(X(base.x), Y(base.y + base.h / 2 + 190), 120, 230, 'rgba(146,112,72,.5)');
   ellipse(X(base.x), Y(base.y + base.h / 2 + 60), 86, 90, 'rgba(160,124,80,.55)');
-  for (const d of deco) {
-    if (!onScreen(d.x, d.y, 40)) continue;
+  const decoList = visibleDeco();
+  const decoStep = quality === 2 ? 1 : quality === 1 ? 2 : 3;
+  for (let di = 0; di < decoList.length; di += decoStep) { const d = decoList[di];
     const x = X(d.x), y = Y(d.y);
     if (d.k === 0) { // tufo
       ctx.strokeStyle = 'rgba(90,170,80,.85)'; ctx.lineWidth = 2;
@@ -789,22 +842,18 @@ function drawGround(now, darkness) {
       ellipse(x, y, 22 + d.s * 30, 10 + d.s * 12, 'rgba(140,108,70,.28)');
     }
   }
-  // chão da base: terra batida com borda
-  const bx = X(base.x - base.w / 2), by = Y(base.y - base.h / 2);
-  roundRect(bx, by, base.w, base.h, 26, '#96754e');
-  roundRect(bx + 10, by + 10, base.w - 20, base.h - 20, 20, '#a3805a');
-  const rnd = seeded(55);
-  for (let i = 0; i < 130; i++) {
-    const x = bx + 16 + rnd() * (base.w - 32), y = by + 16 + rnd() * (base.h - 32);
-    if (x > -10 && x < viewW + 10 && y > -10 && y < viewH + 10)
-      ellipse(x, y, 4 + rnd() * 12, 2 + rnd() * 5, rnd() < .5 ? 'rgba(120,90,58,.35)' : 'rgba(190,155,105,.3)');
+  // chão da base: terra batida com borda (só se a base estiver na tela)
+  if (onScreen(base.x, base.y, 460)) {
+    const bx = X(base.x - base.w / 2), by = Y(base.y - base.h / 2);
+    roundRect(bx, by, base.w, base.h, 26, '#96754e');
+    roundRect(bx + 10, by + 10, base.w - 20, base.h - 20, 20, '#a3805a');
+    if (quality > 0) for (const sp of baseSpeckles)
+      ellipse(bx + sp.x, by + sp.y, sp.rx, sp.ry, sp.dark ? 'rgba(120,90,58,.35)' : 'rgba(190,155,105,.3)');
   }
 }
 function flame(x, y, s, now, phase = 0) {
   const f = 1 + Math.sin(now / 95 + phase) * 0.16 + Math.sin(now / 47 + phase * 2) * 0.08;
-  const grad = ctx.createRadialGradient(x, y, 2, x, y, 46 * s);
-  grad.addColorStop(0, 'rgba(255,190,80,.5)'); grad.addColorStop(1, 'rgba(255,120,30,0)');
-  ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(x, y, 46 * s, 0, 7); ctx.fill();
+  drawGlow(x, y, 46 * s, 0.5);
   const tear = (w, h, col, dy) => { ctx.fillStyle = col; ctx.beginPath();
     ctx.moveTo(x - w, y + dy); ctx.quadraticCurveTo(x - w * .7, y - h * .55, x + Math.sin(now / 120 + phase) * 3 * s, y - h * f);
     ctx.quadraticCurveTo(x + w * .7, y - h * .55, x + w, y + dy);
@@ -822,10 +871,11 @@ function drawCampfire(x, y, now, big = true) {
   ctx.beginPath(); ctx.moveTo(x - 16 * s, y + 8 * s); ctx.lineTo(x + 14 * s, y - 2 * s);
   ctx.moveTo(x + 16 * s, y + 8 * s); ctx.lineTo(x - 14 * s, y - 2 * s); ctx.stroke();
   flame(x, y - 4 * s, s, now, x * 0.01);
-  if (Math.random() < 0.3) spawnParticles(x + (Math.random() - .5) * 14, y - 22 * s, 1,
+  if (quality > 0 && Math.random() < 0.16) spawnParticles(x + (Math.random() - .5) * 14, y - 22 * s, 1,
     Math.random() < .6 ? '#ffb04a' : 'rgba(200,200,200,.8)', 16, 1300, 2, -34);
 }
 function drawBase(now) {
+  if (!onScreen(base.x, base.y, 520)) return;
   const tx = X(base.x - 130), ty = Y(base.y - 92);
   // barraca de skins com varal
   ellipse(tx, ty + 58, 86, 15, 'rgba(0,0,0,.28)');
@@ -1058,10 +1108,9 @@ function drawAttackerBody(a, now, darkness) {
   }
   // olhos brilhando no escuro
   const ex = x + (bear ? 38 : 30), ey = y + (bear ? -16 : -13);
-  if (darkness > 0.12) {
-    const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, 15);
-    g.addColorStop(0, 'rgba(255,60,40,.75)'); g.addColorStop(1, 'rgba(255,60,40,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ex, ey, 15, 0, 7); ctx.fill();
+  if (darkness > 0.12 && quality > 0) {
+    ctx.globalAlpha = 0.5; ctx.fillStyle = 'rgba(255,60,40,.35)';
+    ctx.beginPath(); ctx.arc(ex, ey, 9, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
   }
   circle(ex, ey, 2.7, '#ff3b30');
   const w = bear ? 52 : 42, hy = y - (bear ? 52 : 40);
@@ -1163,29 +1212,25 @@ function drawLighting(now, darkness) {
   ctx.fillStyle = sunset ? `rgba(255,110,40,${darkness * 0.55})` : `rgba(8,14,52,${darkness})`;
   ctx.fillRect(0, 0, viewW, viewH);
   if (!sunset) { // estrelas
-    for (const s of stars) {
+    const starStep = quality === 2 ? 1 : quality === 1 ? 2 : 4;
+    for (let si = 0; si < stars.length; si += starStep) { const s = stars[si];
       ctx.globalAlpha = (0.2 + 0.45 * Math.abs(Math.sin(now / 900 + s.p))) * darkness;
       circle(s.x * viewW, s.y * viewH, s.r, '#eaf2ff');
     }
     ctx.globalAlpha = 1;
     // vagalumes
-    for (const f of fireflies) {
+    const ffStep = quality === 2 ? 1 : quality === 1 ? 2 : 4;
+    for (let fi = 0; fi < fireflies.length; fi += ffStep) { const f = fireflies[fi];
       const fx = f.x + Math.sin(now / 1400 + f.p) * 46, fy = f.y + Math.cos(now / 1100 + f.p * 2) * 30;
       if (!onScreen(fx, fy, 30)) continue;
       const glow = 0.35 + 0.65 * Math.abs(Math.sin(now / 650 + f.p * 3));
-      const g = ctx.createRadialGradient(X(fx), Y(fy), 0, X(fx), Y(fy), 13);
-      g.addColorStop(0, `rgba(220,255,140,${0.85 * glow})`); g.addColorStop(1, 'rgba(220,255,140,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(X(fx), Y(fy), 13, 0, 7); ctx.fill();
+      drawGlow(X(fx), Y(fy), 13, 0.55 * glow);
       circle(X(fx), Y(fy), 1.9, '#f4ffb8');
     }
   }
   // poças de luz: fogueiras, tochas da base e tocha na mão
   ctx.globalCompositeOperation = 'lighter';
-  const pool = (x, y, r, a) => {
-    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
-    g.addColorStop(0, `rgba(255,176,74,${a})`); g.addColorStop(1, 'rgba(255,140,40,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-  };
+  const pool = (x, y, r, a) => { if (x > -r && x < viewW + r && y > -r && y < viewH + r) drawGlow(x, y, r, a); };
   pool(X(base.x + 90), Y(base.y - 66), 190, 0.34);
   for (const c of state.campfires) if (onScreen(c.x, c.y, 220)) pool(X(c.x), Y(c.y - 8), 175, 0.32);
   for (const [dx, dy] of [[-base.w/2+26,-base.h/2+26],[base.w/2-26,-base.h/2+26],
@@ -1194,66 +1239,111 @@ function drawLighting(now, darkness) {
   for (const pl of state.players)
     if (pl.equipped === 'tocha') pool(X(pl.x), Y(pl.y - 12), 150, 0.3);
   ctx.globalCompositeOperation = 'source-over';
-  // vinheta
-  const v = ctx.createRadialGradient(viewW / 2, viewH / 2, Math.min(viewW, viewH) * 0.42,
-                                     viewW / 2, viewH / 2, Math.max(viewW, viewH) * 0.78);
-  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, `rgba(2,6,18,${0.22 + darkness * 0.5})`);
-  ctx.fillStyle = v; ctx.fillRect(0, 0, viewW, viewH);
+  // vinheta cacheada (gradiente de tela cheia por frame pesava muito)
+  if (quality > 0) {
+    const key = viewW + 'x' + viewH + '|' + Math.round(darkness * 8);
+    if (key !== vignetteKey) {
+      vignetteKey = key;
+      vignetteCache = document.createElement('canvas');
+      vignetteCache.width = Math.max(2, viewW >> 1); vignetteCache.height = Math.max(2, viewH >> 1);
+      const g = vignetteCache.getContext('2d');
+      const v = g.createRadialGradient(vignetteCache.width / 2, vignetteCache.height / 2,
+        Math.min(vignetteCache.width, vignetteCache.height) * 0.42,
+        vignetteCache.width / 2, vignetteCache.height / 2,
+        Math.max(vignetteCache.width, vignetteCache.height) * 0.78);
+      v.addColorStop(0, 'rgba(0,0,0,0)');
+      v.addColorStop(1, `rgba(2,6,18,${0.22 + darkness * 0.5})`);
+      g.fillStyle = v; g.fillRect(0, 0, vignetteCache.width, vignetteCache.height);
+    }
+    ctx.drawImage(vignetteCache, 0, 0, viewW, viewH);
+  }
 }
+let minimapCanvas = null, minimapAt = 0;
 function drawMinimap(now) {
-  const mw = 148, mh = mw * world.h / world.w, mx = viewW - mw - 10, my = 48;
-  ctx.save();
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(mx, my, mw, mh, 12); else ctx.rect(mx, my, mw, mh);
-  ctx.clip();
-  ctx.fillStyle = 'rgba(16,42,22,.88)'; ctx.fillRect(mx, my, mw, mh);
+  const mw0 = 148, mh0 = mw0 * world.h / world.w;
+  const interval = quality === 2 ? 200 : quality === 1 ? 333 : 500;
+  if (minimapCanvas && now - minimapAt < interval) {
+    ctx.drawImage(minimapCanvas, viewW - mw0 - 10, 48, mw0, mh0);
+    return;
+  }
+  minimapAt = now;
+  if (!minimapCanvas) minimapCanvas = document.createElement('canvas');
+  if (minimapCanvas.width !== mw0) { minimapCanvas.width = mw0; minimapCanvas.height = Math.ceil(mh0); }
+  drawMinimapInner(now, minimapCanvas.getContext('2d'), mw0, mh0);
+  ctx.drawImage(minimapCanvas, viewW - mw0 - 10, 48, mw0, mh0);
+}
+function drawMinimapInner(now, g, mw, mh) {
+  const circleG = (x, y, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+  const mx = 0, my = 0;
+  g.save();
+  g.beginPath();
+  if (g.roundRect) g.roundRect(mx, my, mw, mh, 12); else g.rect(mx, my, mw, mh);
+  g.clip();
+  g.fillStyle = 'rgba(16,42,22,.88)'; g.fillRect(mx, my, mw, mh);
   const sx = x => mx + x / world.w * mw, sy = y => my + y / world.h * mh;
-  for (const t of statik.trees) circle(sx(t.x), sy(t.y), 1.1, 'rgba(90,180,90,.5)');
+  for (const t of statik.trees) circleG(sx(t.x), sy(t.y), 1.1, 'rgba(90,180,90,.5)');
   statik.houses.forEach((h, i) => {
-    ctx.fillStyle = state.houseLooted[i] ? 'rgba(160,160,160,.55)' : '#ffd8a8';
-    ctx.fillRect(sx(h.x) - 3, sy(h.y) - 2.5, 6, 5);
-    ctx.beginPath(); ctx.moveTo(sx(h.x) - 4, sy(h.y) - 2.5); ctx.lineTo(sx(h.x), sy(h.y) - 6);
-    ctx.lineTo(sx(h.x) + 4, sy(h.y) - 2.5); ctx.fill();
+    g.fillStyle = state.houseLooted[i] ? 'rgba(160,160,160,.55)' : '#ffd8a8';
+    g.fillRect(sx(h.x) - 3, sy(h.y) - 2.5, 6, 5);
+    g.beginPath(); g.moveTo(sx(h.x) - 4, sy(h.y) - 2.5); g.lineTo(sx(h.x), sy(h.y) - 6);
+    g.lineTo(sx(h.x) + 4, sy(h.y) - 2.5); g.fill();
   });
   const oreCol = { cobre:'#e07a3f', ferro:'#e8edf2', ouro:'#ffd43b', diamante:'#63d8ec' };
-  statik.ores.forEach((o, i) => { if (state.oreHp[i]) circle(sx(o.x), sy(o.y), o.kind === 'diamante' ? 2.6 : 2, oreCol[o.kind]); });
-  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 1.6;
-  ctx.strokeRect(sx(base.x - base.w / 2), sy(base.y - base.h / 2), base.w / world.w * mw, base.h / world.h * mh);
-  circle(sx(base.x + 90), sy(base.y - 60), 2.4, '#ffb04a');
-  for (const a of state.animals) circle(sx(a.x), sy(a.y),
+  statik.ores.forEach((o, i) => { if (state.oreHp[i]) circleG(sx(o.x), sy(o.y), o.kind === 'diamante' ? 2.6 : 2, oreCol[o.kind]); });
+  g.strokeStyle = '#ffd166'; g.lineWidth = 1.6;
+  g.strokeRect(sx(base.x - base.w / 2), sy(base.y - base.h / 2), base.w / world.w * mw, base.h / world.h * mh);
+  circleG(sx(base.x + 90), sy(base.y - 60), 2.4, '#ffb04a');
+  for (const a of state.animals) circleG(sx(a.x), sy(a.y),
     a.kind === 'urso' ? 3.4 : 2, a.kind === 'urso' ? '#ff922b' : a.penned ? '#7ee787' : 'rgba(255,255,255,.75)');
-  for (const a of state.attackers) circle(sx(a.x), sy(a.y), 2.8, '#ff3b30');
+  for (const a of state.attackers) circleG(sx(a.x), sy(a.y), 2.8, '#ff3b30');
   for (const pl of state.players) {
-    circle(sx(pl.x), sy(pl.y), pl.id === myId ? 4.2 : 3.2, pl.id === myId ? '#ffd166' : '#fff');
-    if (pl.id === myId) { ctx.strokeStyle = 'rgba(255,209,102,.8)'; ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.arc(sx(pl.x), sy(pl.y), 6.5 + Math.sin(now / 300) * 1.4, 0, 7); ctx.stroke(); }
+    circleG(sx(pl.x), sy(pl.y), pl.id === myId ? 4.2 : 3.2, pl.id === myId ? '#ffd166' : '#fff');
+    if (pl.id === myId) { g.strokeStyle = 'rgba(255,209,102,.8)'; g.lineWidth = 1.4;
+      g.beginPath(); g.arc(sx(pl.x), sy(pl.y), 6.5 + Math.sin(now / 300) * 1.4, 0, 7); g.stroke(); }
   }
-  ctx.restore();
-  ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(mx, my, mw, mh, 12); else ctx.rect(mx, my, mw, mh);
-  ctx.stroke();
+  g.restore();
+  g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = 1.6;
+  g.beginPath();
+  if (g.roundRect) g.roundRect(mx, my, mw, mh, 12); else g.rect(mx, my, mw, mh);
+  g.stroke();
 }
 
-function interpList(cur, prev, alpha) {
+const interpCache = new Map(); // objetos reusados, sem Map/spread por frame
+function interpList(cur, prev, alpha, tag) {
   if (!prev || alpha >= 1) return cur;
-  const byId = new Map(prev.map(e => [e.id, e]));
-  return cur.map(e => {
-    const o = byId.get(e.id);
-    if (!o) return e;
-    return { ...e, x: o.x + (e.x - o.x) * alpha, y: o.y + (e.y - o.y) * alpha,
-             flip: e.x < o.x - 1 ? -1 : e.x > o.x + 1 ? 1 : (e.flip || 1) };
-  });
+  let slot = interpCache.get(tag);
+  if (!slot || slot.prevRef !== prev) {
+    slot = { prevRef: prev, byId: new Map(prev.map(e => [e.id, e])), pool: new Map(), out: [] };
+    interpCache.set(tag, slot);
+  }
+  slot.out.length = 0;
+  for (const e of cur) {
+    const o = slot.byId.get(e.id);
+    if (!o) { slot.out.push(e); continue; }
+    let r = slot.pool.get(e.id);
+    if (!r) { r = {}; slot.pool.set(e.id, r); }
+    Object.assign(r, e);
+    r.x = o.x + (e.x - o.x) * alpha; r.y = o.y + (e.y - o.y) * alpha;
+    r.flip = e.x < o.x - 1 ? -1 : e.x > o.x + 1 ? 1 : (e.flip || 1);
+    slot.out.push(r);
+  }
+  return slot.out;
 }
-let lastFrame = performance.now(), fpsAcc = 0, fpsN = 0, fpsSince = performance.now();
+const ents = [];
+let lastFrame = performance.now(), fpsAcc = 0, fpsN = 0, fpsSince = performance.now(), goodStreak = 0;
 function adaptResolution(now) {
-  fpsAcc += now - lastFrame; fpsN++; lastFrame = now;
-  if (now - fpsSince > 2500 && fpsN > 30) {
+  const dt = Math.min(100, now - lastFrame); // clamp: aba suspensa não conta
+  fpsAcc += dt; fpsN++; lastFrame = now;
+  if (now - fpsSince > 900 && fpsN > 20) {
     const avg = fpsAcc / fpsN;
-    if (avg > 24 && renderScale > 1) { renderScale = Math.max(1, renderScale - 0.35); layout(); }
-    else if (avg < 13 && renderScale < Math.min(devicePixelRatio || 1, 2)) {
-      renderScale = Math.min(Math.min(devicePixelRatio || 1, 2), renderScale + 0.2); layout();
-    }
+    if (avg > 21) { // abaixo de ~47fps: desce resolução E qualidade, rápido
+      goodStreak = 0;
+      if (renderScale > 0.85) { renderScale = Math.max(0.85, renderScale - 0.25); layout(); }
+      if (quality > 0 && avg > 26) quality--;
+      else if (quality > 1) quality = 1;
+    } else if (avg < 12.5 && quality < 2) {
+      if (++goodStreak >= 6) { quality++; goodStreak = 0; } // sobe devagar, sem oscilar
+    } else goodStreak = 0;
     fpsAcc = 0; fpsN = 0; fpsSince = now;
   }
 }
@@ -1262,7 +1352,9 @@ function draw() {
   const now = performance.now();
   adaptResolution(now);
   ctx.fillStyle = '#2e5d33'; ctx.fillRect(0, 0, viewW, viewH);
-  if (!state || !statik) { // fundo bonito atrás do login
+  if (!state || !statik) { // fundo bonito atrás do login (30fps basta)
+    if (draw._bgAt && now - draw._bgAt < 33) return;
+    draw._bgAt = now;
     camX = 1500 + Math.sin(now / 9000) * 500; camY = 1200 + Math.cos(now / 11000) * 350;
     X = x => x - camX; Y = y => y - camY;
     drawGround(now, 0);
@@ -1274,9 +1366,9 @@ function draw() {
   }
   const alpha = prevState && stateAt > prevStateAt
     ? Math.max(0, Math.min(1, (now - stateAt) / Math.max(50, stateAt - prevStateAt))) : 1;
-  const rPlayers = interpList(state.players, prevState && prevState.players, alpha);
-  const rAnimals = interpList(state.animals, prevState && prevState.animals, alpha);
-  const rAttackers = interpList(state.attackers, prevState && prevState.attackers, alpha);
+  const rPlayers = interpList(state.players, prevState && prevState.players, alpha, 'p');
+  const rAnimals = interpList(state.animals, prevState && prevState.animals, alpha, 'a');
+  const rAttackers = interpList(state.attackers, prevState && prevState.attackers, alpha, 'k');
   const p = rPlayers.find(pl => pl.id === myId) || { x: base.x, y: base.y };
   const tx = Math.max(0, Math.min(Math.max(0, world.w - viewW), p.x - viewW / 2));
   const ty = Math.max(0, Math.min(Math.max(0, world.h - viewH), p.y - viewH / 2));
@@ -1295,7 +1387,7 @@ function draw() {
     ellipse(X(e.x) - 2, Y(e.y) - 3, 2.6, 3.6, '#ffffff');
   }
   // entidades ordenadas pela altura (profundidade)
-  const ents = [];
+  ents.length = 0;
   statik.trees.forEach((t, i) => { if (onScreen(t.x, t.y, 170)) ents.push({ y: t.y, k: 'tree', t, i }); });
   statik.rocks.forEach((r, i) => { if (state.rockHp[i] && onScreen(r.x, r.y, 110)) ents.push({ y: r.y, k: 'rock', t: r }); });
   statik.ores.forEach((o, i) => { if (state.oreHp[i] && onScreen(o.x, o.y, 110)) ents.push({ y: o.y, k: 'ore', t: o }); });
@@ -1356,7 +1448,7 @@ function draw() {
   // flechas voando
   for (let i = tracers.length - 1; i >= 0; i--) {
     const t = tracers[i], k = (now - t.born) / 190;
-    if (k >= 1) { tracers.splice(i, 1); continue; }
+    if (k >= 1) { tracers[i] = tracers[tracers.length - 1]; tracers.pop(); continue; }
     const x = X(t.x + (t.tx - t.x) * k), y = Y(t.y + (t.ty - t.y) * k) - 18;
     ctx.strokeStyle = '#ffe8a3'; ctx.lineWidth = 3; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(x - (t.tx - t.x) * 0.05, y - (t.ty - t.y) * 0.05); ctx.lineTo(x, y); ctx.stroke();
@@ -1364,7 +1456,7 @@ function draw() {
   // partículas
   for (let i = particles.length - 1; i >= 0; i--) {
     const pt = particles[i], age = (now - pt.born) / 1000;
-    if (age * 1000 > pt.life) { particles.splice(i, 1); continue; }
+    if (age * 1000 > pt.life) { particles[i] = particles[particles.length - 1]; particles.pop(); continue; }
     pt.x += pt.vx / 60; pt.y += pt.vy / 60; pt.vy += (pt.grav || 0) / 60;
     ctx.globalAlpha = 1 - age * 1000 / pt.life;
     if (pt.heart) { ctx.font = '15px system-ui'; ctx.textAlign = 'center'; ctx.fillText('💗', X(pt.x), Y(pt.y)); }
@@ -1372,14 +1464,14 @@ function draw() {
   }
   ctx.globalAlpha = 1;
   // folhinhas caindo de vez em quando
-  if (Math.random() < 0.05 && particles.length < 170)
+  if (quality === 2 && Math.random() < 0.04 && particles.length < 120)
     particles.push({ x: camX + Math.random() * viewW, y: camY - 10, vx: 14 + Math.random() * 22,
       vy: 26 + Math.random() * 22, born: now, life: 5200, color: 'rgba(120,200,100,.85)', size: 3.2, grav: 2 });
   drawLighting(now, darkness);
   // popups de loot/craft
   for (let i = popups.length - 1; i >= 0; i--) {
     const pp = popups[i], age = (now - pp.born) / 1000;
-    if (age > 1.9) { popups.splice(i, 1); continue; }
+    if (age > 1.9) { popups[i] = popups[popups.length - 1]; popups.pop(); continue; }
     ctx.globalAlpha = age < 1.4 ? 1 : 1 - (age - 1.4) / 0.5;
     ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillText(pp.text, X(pp.x) + 1, Y(pp.y) - age * 34 + 1);
