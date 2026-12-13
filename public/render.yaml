@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: sobreviva-a-noite
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      # Opcional, mas recomendado: cole a URL de um Postgres gratuito
+      # (Neon ou Supabase) para as contas não resetarem.
+      - key: DATABASE_URL
+        sync: false
