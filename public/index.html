@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Sobreviva à Noite — Multiplayer</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #10240f;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff; }
+  /* Palco deitado: se o viewport estiver em pé, gira a tela inteira de lado. */
+  #stage { position: absolute; left: 50%; top: 50%; transform-origin: center center; overflow: hidden; background: #2e5d33; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .panel { position: absolute; background: rgba(16,32,18,.92); border: 2px solid #6aa84f;
+    border-radius: 14px; padding: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.45); }
+  h1 { font-size: 26px; margin: 0 0 2px; } h2 { font-size: 18px; margin: 0 0 8px; }
+  .sub { opacity: .85; font-size: 13px; margin-bottom: 10px; }
+  input { width: 100%; padding: 11px; margin: 5px 0; border-radius: 9px; border: 1px solid #6aa84f;
+    background: #0d1f10; color: #fff; font-size: 16px; text-transform: none; }
+  input.code { text-transform: uppercase; letter-spacing: 4px; text-align: center; font-size: 20px; font-weight: 700; }
+  button { border: 0; border-radius: 10px; padding: 11px 14px; font-size: 15px; font-weight: 700;
+    background: #f2992e; color: #221100; cursor: pointer; }
+  button:active { transform: scale(.97); }
+  button.ghost { background: #33502f; color: #fff; }
+  button:disabled { opacity: .45; }
+  .row { display: flex; gap: 8px; } .row > * { flex: 1; }
+  .err { color: #ffb3a7; font-size: 13px; min-height: 17px; margin-top: 6px; }
+  #authBox { left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(430px, 92%); z-index: 30; }
+  #lobbyBox { left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(460px, 94%); z-index: 30; display: none; }
+  #hud { position: absolute; left: 8px; top: 8px; z-index: 10; font-size: 13px; pointer-events: none;
+    text-shadow: 0 1px 3px #000; line-height: 1.45; }
+  .bar { width: 150px; height: 11px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.5);
+    border-radius: 6px; overflow: hidden; margin: 2px 0 5px; }
+  .bar > div { height: 100%; transition: width .2s; }
+  #topbar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 10;
+    background: rgba(16,32,18,.85); border-radius: 999px; padding: 6px 14px; font-size: 14px;
+    font-weight: 700; white-space: nowrap; pointer-events: none; }
+  #roomCode { color: #ffd166; letter-spacing: 2px; }
+  #toast { position: absolute; bottom: 118px; left: 50%; transform: translateX(-50%); z-index: 20;
+    background: rgba(0,0,0,.75); padding: 8px 16px; border-radius: 999px; font-size: 14px;
+    opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; max-width: 94%; }
+  #joy { position: absolute; left: 22px; bottom: 22px; width: 118px; height: 118px; border-radius: 50%;
+    background: rgba(255,255,255,.13); border: 2px solid rgba(255,255,255,.35); z-index: 15; touch-action: none; }
+  #joyKnob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%;
+    background: rgba(255,255,255,.55); transform: translate(-50%,-50%); pointer-events: none; }
+  #btns { position: absolute; right: 18px; bottom: 18px; z-index: 15; display: flex; flex-direction: column;
+    align-items: flex-end; gap: 9px; }
+  #actionBtn { width: 92px; height: 92px; border-radius: 50%; font-size: 17px; background: #f2992e; }
+  .smallBtns { display: flex; gap: 8px; }
+  .smallBtns button { padding: 9px 12px; font-size: 13px; background: rgba(16,32,18,.9); color: #fff;
+    border: 1px solid #6aa84f; }
+  #chatBox { position: absolute; right: 10px; top: 52px; width: min(300px, 44%); z-index: 18; display: none;
+    flex-direction: column; max-height: 62%; }
+  #chatLog { overflow-y: auto; font-size: 13px; line-height: 1.5; margin-bottom: 8px; word-break: break-word; }
+  #chatLog b { color: #ffd166; }
+  #skinBox { left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(680px, 96%);
+    max-height: 92%; overflow-y: auto; z-index: 30; display: none; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+  .tabs button { flex: 1; background: #33502f; color: #fff; }
+  .tabs button.on { background: #f2992e; color: #221100; }
+  #skinGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
+  .skin { background: #1c3a20; border: 2px solid #41683f; border-radius: 12px; padding: 9px 6px;
+    text-align: center; font-size: 12px; cursor: pointer; }
+  .skin.equipped { border-color: #ffd166; background: #2c4a24; }
+  .skin .dot { width: 34px; height: 34px; border-radius: 50%; margin: 0 auto 5px; border: 2px solid rgba(255,255,255,.6); }
+  .skin .price { color: #ffd166; font-weight: 700; margin-top: 3px; }
+  #winBox { left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 40; display: none; text-align: center; }
+  #rotateHint { position: absolute; inset: auto 0 6px 0; text-align: center; font-size: 12px; opacity: .8; z-index: 5; pointer-events: none; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game"></canvas>
+
+  <div id="hud" class="hidden">
+    <div>❤️ Vida</div><div class="bar"><div id="hpBar" style="background:#e5484d;width:100%"></div></div>
+    <div>🍗 Fome</div><div class="bar"><div id="hungerBar" style="background:#f2992e;width:100%"></div></div>
+    <div id="invLine"></div>
+    <div id="coinLine"></div>
+  </div>
+  <div id="topbar" class="hidden"><span id="phaseLine"></span> · Sala <span id="roomCode"></span></div>
+  <div id="toast"></div>
+  <div id="rotateHint" class="hidden">📱↔️ Vire o celular deitado pra jogar</div>
+
+  <div id="joy" class="hidden"><div id="joyKnob"></div></div>
+  <div id="btns" class="hidden">
+    <div class="smallBtns">
+      <button id="eatBtn">🍽️ Comer</button>
+      <button id="skinBtn">👕 Skins</button>
+      <button id="chatBtn">💬 Chat</button>
+    </div>
+    <button id="actionBtn">Ação</button>
+  </div>
+
+  <div id="chatBox" class="panel">
+    <h2>💬 Chat da sala</h2>
+    <div id="chatLog"></div>
+    <div class="row"><input id="chatInput" maxlength="140" placeholder="Mensagem..."><button id="chatSend" style="flex:0 0 76px">Enviar</button></div>
+  </div>
+
+  <div id="skinBox" class="panel">
+    <h2>👕 Skins da barraca <span id="skinCoins" style="float:right;color:#ffd166"></span></h2>
+    <div class="tabs"><button id="tabM" class="on">Masculinas</button><button id="tabF">Femininas</button></div>
+    <div id="skinGrid"></div>
+    <div class="sub" style="margin-top:9px">Você ganha 🪙 5 moedas a cada 2 minutos jogando.</div>
+    <button id="skinClose" class="ghost" style="width:100%">Fechar</button>
+  </div>
+
+  <div id="authBox" class="panel">
+    <h1>🌲 Sobreviva à Noite</h1>
+    <div class="sub">Multiplayer com amigos por código de sala. Defendam a base cercada dos lobos e ursos por 100 noites!</div>
+    <input id="nameInput" maxlength="20" placeholder="Nome de jogador" autocomplete="username">
+    <input id="passInput" type="password" maxlength="64" placeholder="Senha" autocomplete="current-password">
+    <div class="row">
+      <button id="loginBtn">Entrar</button>
+      <button id="registerBtn" class="ghost">Criar conta</button>
+    </div>
+    <div class="err" id="authErr"></div>
+  </div>
+
+  <div id="lobbyBox" class="panel">
+    <h2 id="helloLine">Olá!</h2>
+    <div class="sub" id="accountLine"></div>
+    <button id="createBtn" style="width:100%">🏕️ Criar sala e jogar</button>
+    <div class="sub" style="margin:12px 0 4px">Ou entre na sala de um amigo com o código:</div>
+    <div class="row">
+      <input id="codeInput" class="code" maxlength="6" placeholder="CÓDIGO">
+      <button id="joinBtn" style="flex:0 0 110px">Entrar</button>
+    </div>
+    <div class="err" id="lobbyErr"></div>
+  </div>
+
+  <div id="winBox" class="panel">
+    <h1>🏆 Você zerou o jogo!</h1>
+    <div class="sub">Sobreviveram às 100 noites defendendo a base juntos!</div>
+    <button id="winClose">Continuar jogando</button>
+  </div>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const stage = $('stage'), canvas = $('game'), ctx = canvas.getContext('2d');
+let rotated = false, viewW = 800, viewH = 450;
+
+function layout() {
+  const w = innerWidth, h = innerHeight;
+  rotated = h > w; // viewport em pé: gira o palco de lado (jogo deitado)
+  viewW = rotated ? h : w; viewH = rotated ? w : h;
+  stage.style.width = viewW + 'px'; stage.style.height = viewH + 'px';
+  stage.style.transform = `translate(-50%,-50%) rotate(${rotated ? 90 : 0}deg)`;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(viewW * dpr); canvas.height = Math.round(viewH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  $('rotateHint').classList.toggle('hidden', !rotated || !inGame);
+}
+addEventListener('resize', layout);
+
+// ---------- Estado ----------
+let token = localStorage.getItem('sn_token') || '';
+let account = null, skins = [], ws = null, inGame = false;
+let myId = null, world = { w: 2400, h: 1600 }, base = { x: 1200, y: 800, w: 560, h: 400 };
+let state = null, skinTab = 'm', toastTimer = null;
+
+const SKIN_COLORS = ['#3f7d3a','#2e6b34','#3a7ca5','#8a3324','#23232b','#a5692e','#dfe6ee','#b8860b',
+                     '#3f7d3a','#7a4a8c','#c25e7e','#8a3324','#3b2b4f','#c98a4b','#e8d8f0','#d4af37'];
+const skinColor = id => SKIN_COLORS[Math.max(0, skins.findIndex(s => s.id === id))] || '#3f7d3a';
+
+function toast(text) {
+  const el = $('toast'); el.textContent = text; el.style.opacity = 1;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.style.opacity = 0, 2600);
+}
+
+// ---------- Conta ----------
+async function auth(path) {
+  $('authErr').textContent = '';
+  try {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: $('nameInput').value, password: $('passInput').value }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Erro ao entrar.');
+    token = data.token; localStorage.setItem('sn_token', token);
+    account = data.account; skins = data.skins;
+    showLobby();
+  } catch (e) { $('authErr').textContent = e.message; }
+}
+$('loginBtn').onclick = () => auth('/api/login');
+$('registerBtn').onclick = () => auth('/api/register');
+function showLobby() {
+  $('authBox').style.display = 'none';
+  $('lobbyBox').style.display = 'block';
+  $('helloLine').textContent = 'Olá, ' + account.name + '! 👋';
+  $('accountLine').textContent = `🪙 ${account.coins} moedas · Recorde: ${account.record} noites`;
+}
+
+// ---------- Conexão / sala ----------
+function connect(create, code) {
+  $('lobbyErr').textContent = 'Conectando... (se o servidor estava dormindo, pode levar ~1 min)';
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host);
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'join', token, create, code }));
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.type === 'error') { $('lobbyErr').textContent = m.error; try { ws.close(); } catch {} }
+    else if (m.type === 'joined') {
+      myId = m.playerId; world = m.world; base = m.base; account = m.account; skins = m.skins;
+      $('roomCode').textContent = m.code;
+      $('lobbyBox').style.display = 'none';
+      for (const id of ['hud','topbar','joy','btns']) $(id).classList.remove('hidden');
+      inGame = true; layout();
+      $('chatLog').innerHTML = '';
+      (m.chat || []).forEach(addChat);
+      toast('🏕️ Sala ' + m.code + ' — manda o código pros amigos!');
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+    }
+    else if (m.type === 'state') { state = m; updateHud(); }
+    else if (m.type === 'toast') toast(m.text);
+    else if (m.type === 'chat') addChat(m);
+    else if (m.type === 'account') { account = m.account; renderSkins(); }
+    else if (m.type === 'hurt') toast('🐺 Ai! Você foi mordido!');
+    else if (m.type === 'win') $('winBox').style.display = 'block';
+  };
+  ws.onclose = () => { if (inGame) toast('⚠️ Conexão caiu. Recarregue a página pra voltar.'); };
+}
+$('createBtn').onclick = () => connect(true, '');
+$('joinBtn').onclick = () => connect(false, $('codeInput').value.trim().toUpperCase());
+$('winClose').onclick = () => $('winBox').style.display = 'none';
+const sendWs = obj => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
+
+// ---------- HUD / chat / skins ----------
+function me() { return state && state.players.find(p => p.id === myId); }
+function updateHud() {
+  const p = me(); if (!p) return;
+  $('hpBar').style.width = p.hp + '%';
+  $('hungerBar').style.width = p.hunger + '%';
+  const i = p.inv;
+  $('invLine').textContent = `🪵 ${i.madeira}  🪨 ${i.pedra}  🍎 ${i.fruta}  🥚 ${i.ovo}  🍖 ${i.carne}`;
+  $('coinLine').textContent = account ? `🪙 ${account.coins} moedas` : '';
+  const fenceHp = state.fence.filter(s => !s.gate);
+  const fencePct = Math.round(fenceHp.reduce((a, s) => a + s.hp, 0) / (fenceHp.length * 100) * 100);
+  const mm = String(Math.floor(state.phaseLeft / 60)), ss = String(state.phaseLeft % 60).padStart(2, '0');
+  $('phaseLine').textContent = state.phase === 'dia'
+    ? `☀️ Dia ${state.night}/${state.maxNight} · noite em ${mm}:${ss} · Cerca ${fencePct}%`
+    : `🌙 Noite ${state.night}/${state.maxNight} · faltam ${state.attackersLeft} atacantes · Cerca ${fencePct}%`;
+  // Rótulo do botão de ação conforme o contexto
+  const carrying = state.animals.some(a => a.carriedBy === myId);
+  const nearAnimal = state.animals.some(a => !a.carriedBy && Math.hypot(a.x - p.x, a.y - p.y) < 80);
+  const nearFence = state.fence.some(s => !s.gate && s.hp < 100 && Math.hypot(s.x - p.x, s.y - p.y) < 95);
+  $('actionBtn').textContent = carrying ? 'Soltar' : nearFence ? 'Consertar' : nearAnimal ? 'Pegar' : 'Ação';
+}
+function addChat(m) {
+  const div = document.createElement('div');
+  const b = document.createElement('b'); b.textContent = m.name + ': ';
+  div.append(b, document.createTextNode(m.text));
+  $('chatLog').append(div);
+  $('chatLog').scrollTop = 1e9;
+}
+$('chatBtn').onclick = () => { const b = $('chatBox'); b.style.display = b.style.display === 'flex' ? 'none' : 'flex'; };
+function sendChat() { const v = $('chatInput').value.trim(); if (v) { sendWs({ type: 'chat', text: v }); $('chatInput').value = ''; } }
+$('chatSend').onclick = sendChat;
+$('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); e.stopPropagation(); });
+$('eatBtn').onclick = () => sendWs({ type: 'eat' });
+$('skinBtn').onclick = () => { renderSkins(); $('skinBox').style.display = 'block'; };
+$('skinClose').onclick = () => $('skinBox').style.display = 'none';
+$('tabM').onclick = () => { skinTab = 'm'; renderSkins(); };
+$('tabF').onclick = () => { skinTab = 'f'; renderSkins(); };
+function renderSkins() {
+  if (!account) return;
+  $('tabM').classList.toggle('on', skinTab === 'm');
+  $('tabF').classList.toggle('on', skinTab === 'f');
+  $('skinCoins').textContent = '🪙 ' + account.coins;
+  const grid = $('skinGrid'); grid.innerHTML = '';
+  for (const s of skins.filter(s => s.gender === skinTab)) {
+    const owned = account.skins.includes(s.id);
+    const div = document.createElement('div');
+    div.className = 'skin' + (account.equippedSkin === s.id ? ' equipped' : '');
+    div.innerHTML = `<div class="dot" style="background:${skinColor(s.id)}"></div>${s.name}` +
+      `<div class="price">${account.equippedSkin === s.id ? '✔ Vestida' : owned ? 'Vestir' : '🪙 ' + s.price}</div>`;
+    div.onclick = () => sendWs({ type: owned ? 'equipSkin' : 'buySkin', skinId: s.id });
+    grid.append(div);
+  }
+}
+// ---------- Controles: joystick, botão de ação, WASD ----------
+let inputVec = { x: 0, y: 0 }, lastSentInput = '';
+function setInput(x, y) {
+  inputVec = { x, y };
+  const key = x.toFixed(2) + ',' + y.toFixed(2);
+  if (key !== lastSentInput) { lastSentInput = key; sendWs({ type: 'input', x, y }); }
+}
+const joy = $('joy'), knob = $('joyKnob');
+let joyPointer = null;
+function joyMove(e) {
+  const r = joy.getBoundingClientRect();
+  let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  if (rotated) { const t = dx; dx = dy; dy = -t; } // tela girada: converte pro espaço do jogo
+  const max = 42, m = Math.hypot(dx, dy);
+  if (m > max) { dx = dx / m * max; dy = dy / m * max; }
+  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  const dead = 6;
+  setInput(m < dead ? 0 : dx / max, m < dead ? 0 : dy / max);
+}
+joy.addEventListener('pointerdown', e => { joyPointer = e.pointerId; joy.setPointerCapture(e.pointerId); joyMove(e); });
+joy.addEventListener('pointermove', e => { if (e.pointerId === joyPointer) joyMove(e); });
+const joyEnd = e => { if (e.pointerId === joyPointer) { joyPointer = null;
+  knob.style.transform = 'translate(-50%,-50%)'; setInput(0, 0); } };
+joy.addEventListener('pointerup', joyEnd);
+joy.addEventListener('pointercancel', joyEnd);
+
+let actionHeld = null;
+$('actionBtn').addEventListener('pointerdown', e => {
+  e.preventDefault(); sendWs({ type: 'action' });
+  clearInterval(actionHeld);
+  actionHeld = setInterval(() => sendWs({ type: 'action' }), 450);
+});
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel'])
+  $('actionBtn').addEventListener(ev, () => clearInterval(actionHeld));
+
+const keys = {};
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === ' ') { e.preventDefault(); sendWs({ type: 'action' }); }
+  keyInput();
+});
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; keyInput(); });
+function keyInput() {
+  if (joyPointer !== null) return;
+  setInput((keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0),
+           (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0));
+}
+
+// ---------- Desenho ----------
+function circle(x, y, r, fill) { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+function draw() {
+  requestAnimationFrame(draw);
+  const night = state && state.phase === 'noite';
+  ctx.fillStyle = night ? '#16301c' : '#3d7a3c';
+  ctx.fillRect(0, 0, viewW, viewH);
+  if (!state) { // fundo simples atrás do login
+    ctx.fillStyle = 'rgba(255,255,255,.08)';
+    for (let i = 0; i < 40; i++) circle((i * 173) % viewW, (i * 97) % viewH, 26, ctx.fillStyle);
+    return;
+  }
+  const p = me() || { x: base.x, y: base.y };
+  const camX = Math.max(0, Math.min(world.w - viewW, p.x - viewW / 2));
+  const camY = Math.max(0, Math.min(world.h - viewH, p.y - viewH / 2));
+  const X = x => x - camX, Y = y => y - camY;
+  const onScreen = (x, y, m = 90) => x > camX - m && x < camX + viewW + m && y > camY - m && y < camY + viewH + m;
+
+  // Chão da base + barraca + fogueira
+  ctx.fillStyle = night ? '#2a4028' : '#8a6b45';
+  ctx.fillRect(X(base.x - base.w / 2), Y(base.y - base.h / 2), base.w, base.h);
+  ctx.fillStyle = '#b3543f'; // barraca (loja de skins)
+  ctx.beginPath();
+  ctx.moveTo(X(base.x - 150), Y(base.y - 60)); ctx.lineTo(X(base.x - 90), Y(base.y - 140));
+  ctx.lineTo(X(base.x - 30), Y(base.y - 60)); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
+  ctx.fillText('👕 SKINS', X(base.x - 90), Y(base.y - 148));
+  circle(X(base.x + 90), Y(base.y - 60), 17, '#5a4632');
+  circle(X(base.x + 90), Y(base.y - 64), 11 + Math.sin(Date.now() / 130) * 2, '#f2992e');
+  circle(X(base.x + 90), Y(base.y - 66), 6, '#ffd166');
+  ctx.fillStyle = '#fff'; ctx.fillText('🏕️ SUA BASE', X(base.x), Y(base.y - base.h / 2 - 14));
+
+  // Ovos, pedras, árvores
+  for (const e of state.eggs) if (onScreen(e.x, e.y)) circle(X(e.x), Y(e.y), 6, '#fff7e0');
+  for (const r of state.rocks) if (r.hp > 0 && onScreen(r.x, r.y)) {
+    circle(X(r.x), Y(r.y), 20, '#8d9299'); circle(X(r.x - 8), Y(r.y - 8), 12, '#a7adb5');
+  }
+  const trees = [...state.trees].sort((a, b) => a.y - b.y);
+  for (const t of trees) {
+    if (!onScreen(t.x, t.y, 120)) continue;
+    if (t.hp <= 0) { // toco + mudinha crescendo
+      circle(X(t.x), Y(t.y), 9, '#7a5a38');
+      const g = t.grow || 0;
+      if (g > 0.04) circle(X(t.x), Y(t.y - 6 - g * 22), 5 + g * 24, '#57a047');
+      continue;
+    }
+    ctx.fillStyle = '#6b4a2a'; ctx.fillRect(X(t.x) - 5, Y(t.y) - 8, 10, 22);
+    circle(X(t.x), Y(t.y - 34), 30, night ? '#1f4d2a' : '#2e7d32');
+    circle(X(t.x - 18), Y(t.y - 20), 20, night ? '#265c31' : '#388e3c');
+    circle(X(t.x + 18), Y(t.y - 20), 20, night ? '#265c31' : '#388e3c');
+    if (t.fruit) { circle(X(t.x - 12), Y(t.y - 38), 5, '#e5484d'); circle(X(t.x + 14), Y(t.y - 28), 5, '#e5484d'); }
+  }
+
+  // Cerca (trecho arrebentado some; danificado fica avermelhado)
+  for (const s of state.fence) {
+    if (!onScreen(s.x, s.y)) continue;
+    if (s.hp <= 0 && !s.gate) continue;
+    ctx.strokeStyle = s.gate ? '#c98a4b' : s.hp < 35 ? '#c0392b' : s.hp < 70 ? '#a9713d' : '#7a5a38';
+    ctx.lineWidth = s.gate ? 7 : 11; ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (s.horiz) { ctx.moveTo(X(s.x - 28), Y(s.y)); ctx.lineTo(X(s.x + 28), Y(s.y)); }
+    else { ctx.moveTo(X(s.x), Y(s.y - 28)); ctx.lineTo(X(s.x), Y(s.y + 28)); }
+    ctx.stroke();
+  }
+
+  // Animais
+  for (const a of state.animals) {
+    if (!onScreen(a.x, a.y)) continue;
+    const bob = a.carriedBy ? Math.sin(Date.now() / 140) * 3 : 0;
+    const y = Y(a.y) + bob;
+    if (a.kind === 'galinha') { circle(X(a.x), y, 12, '#ffffff'); circle(X(a.x + 10), y - 8, 7, '#ffffff'); circle(X(a.x + 10), y - 15, 4, '#e5484d'); }
+    else if (a.kind === 'ovelha') { circle(X(a.x), y, 19, '#f2f2f2'); circle(X(a.x + 16), y - 4, 9, '#555'); }
+    else { circle(X(a.x), y, 25, '#e8e0d0'); circle(X(a.x - 8), y - 6, 10, '#8a5a3b'); circle(X(a.x + 24), y - 6, 12, '#e8e0d0'); }
+    if (a.penned) { ctx.strokeStyle = '#7ee787'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(X(a.x), y, a.kind === 'vaca' ? 32 : 24, 0, 7); ctx.stroke(); }
+  }
+
+  // Atacantes
+  for (const a of state.attackers) {
+    if (!onScreen(a.x, a.y)) continue;
+    const bear = a.kind === 'urso';
+    circle(X(a.x), Y(a.y), bear ? 30 : 19, bear ? '#5a3d24' : '#4a4a55');
+    circle(X(a.x + (bear ? 26 : 16)), Y(a.y - 6), bear ? 17 : 11, bear ? '#6b4a2c' : '#5a5a66');
+    circle(X(a.x + (bear ? 34 : 22)), Y(a.y - 10), 3, '#ff3b30');
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(X(a.x) - 20, Y(a.y) - (bear ? 48 : 34), 40, 5);
+    ctx.fillStyle = '#e5484d';
+    ctx.fillRect(X(a.x) - 20, Y(a.y) - (bear ? 48 : 34), 40 * Math.max(0, Math.min(1, a.hp / 80)), 5);
+  }
+
+  // Jogadores
+  for (const pl of state.players) {
+    if (!onScreen(pl.x, pl.y)) continue;
+    const bob = pl.moving ? Math.abs(Math.sin(Date.now() / 110)) * 3 : 0;
+    circle(X(pl.x), Y(pl.y) + 16, 15, 'rgba(0,0,0,.25)');
+    circle(X(pl.x), Y(pl.y) - bob, 17, skinColor(pl.skin));       // corpo (skin)
+    circle(X(pl.x), Y(pl.y) - 20 - bob, 11, '#f2c79b');             // cabeça
+    ctx.fillStyle = skinColor(pl.skin);
+    ctx.fillRect(X(pl.x) - 11, Y(pl.y) - 31 - bob, 22, 7);          // chapéu/cabelo da skin
+    ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
+    ctx.fillStyle = pl.id === myId ? '#ffd166' : '#fff';
+    ctx.fillText(pl.name, X(pl.x), Y(pl.y) - 40 - bob);
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(X(pl.x) - 18, Y(pl.y) + 22, 36, 5);
+    ctx.fillStyle = '#7ee787'; ctx.fillRect(X(pl.x) - 18, Y(pl.y) + 22, 36 * pl.hp / 100, 5);
+  }
+
+  if (night) { ctx.fillStyle = 'rgba(6,10,40,.34)'; ctx.fillRect(0, 0, viewW, viewH); }
+
+  // Minimapa
+  const mw = 132, mh = mw * world.h / world.w, mx = viewW - mw - 10, my = 46;
+  ctx.fillStyle = 'rgba(10,24,12,.78)'; ctx.fillRect(mx, my, mw, mh);
+  ctx.strokeStyle = '#6aa84f'; ctx.strokeRect(mx, my, mw, mh);
+  const sx = x => mx + x / world.w * mw, sy = y => my + y / world.h * mh;
+  ctx.strokeStyle = '#ffd166';
+  ctx.strokeRect(sx(base.x - base.w / 2), sy(base.y - base.h / 2), base.w / world.w * mw, base.h / world.h * mh);
+  for (const a of state.attackers) circle(sx(a.x), sy(a.y), 2.5, '#ff3b30');
+  for (const pl of state.players) circle(sx(pl.x), sy(pl.y), pl.id === myId ? 4 : 3, pl.id === myId ? '#ffd166' : '#fff');
+}
+layout();
+draw();
+</script>
+</body>
+</html>
